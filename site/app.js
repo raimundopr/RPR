@@ -137,8 +137,8 @@ function radios(titulo, itens, marcado, aoMudar) {
     el('label', {}, el('input', { type: 'radio', name: nome, value: v, checked: v === marcado, onchange: () => aoMudar(v) }), t, s && el('small', {}, s)))));
 }
 
-function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto }, aoBaixar) {
-  const est = { acao: 'original', opcao: 0, parte: 60, inicio: 0, fim: 0 };
+function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto, apple }, aoBaixar) {
+  const est = { acao: 'original', opcao: opcoes[0]?.id ?? 0, parte: 60, inicio: 0, fim: 0 };
   const tarefa = el('div', { className: 'tarefa' });
   const botao = el('button', { type: 'button', className: 'tecla larga', onclick: async () => {
     botao.disabled = true;
@@ -151,20 +151,20 @@ function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto },
   const partes = radios('Tamanho de cada parte', [['30', '30 segundos'], ['60', '1 minuto'], ['90', '1 minuto e meio']], '60', v => { est.parte = +v; });
   const dica = el('p', { className: 'dica' });
   const qualidade = opcoes.length ? radios('Qualidade', opcoes.map((o, i) => [String(o.id), o.lado ? o.lado + 'p' : 'Única',
-    [i === 0 && 'a maior', peso(o.bytes)].filter(Boolean).join(', ')]), '0', v => { est.opcao = +v; atualiza(); }) : null;
+    [i === 0 && (apple ? 'abre no iPhone' : 'a maior'), peso(o.bytes)].filter(Boolean).join(', ')]), String(est.opcao), v => { est.opcao = +v; atualiza(); }) : null;
   const corte = duracao > 1 ? montarCorte(duracao, est) : null;
 
   function atualiza() {
     partes.hidden = est.acao !== 'partes';
     if (qualidade) qualidade.hidden = est.acao === 'mp3' || est.acao === 'foto';
     if (corte) corte.hidden = est.acao === 'foto';
-    const o = opcoes[est.opcao];
-    dica.hidden = !(instagram && est.acao === 'original' && o && !o.universal);
+    const o = opcoes.find(x => x.id === est.opcao);
+    dica.hidden = !(instagram && !apple && est.acao === 'original' && o && !o.universal);
     dica.textContent = 'Nesta qualidade o Instagram usa o formato VP9, que o WhatsApp e alguns aparelhos não abrem. Se for enviar para alguém, escolha “Abre em tudo”.';
   }
   const acoes = [
     ['original', instagram ? 'Vídeo original' : 'Só cortar', instagram ? 'sem perder nada' : 'escolha o trecho abaixo'],
-    ['compativel', 'Abre em tudo', 'MP4 comum'],
+    !apple && ['compativel', 'Abre em tudo', 'MP4 comum'],
     som && ['mp3', 'Só o som', 'MP3'],
     ['leve', 'Para WhatsApp', 'até 16 MB'],
     ['partes', 'Para Status', 'dividido em partes'],
@@ -234,7 +234,7 @@ function mostrarResultado(a) {
     $$('.tira button', caixa).forEach((b, j) => b.setAttribute('aria-pressed', i === j));
     foto.src = capa(i);
     cena?.modo('achou'); cena?.mostrar(capa(i));
-    painel(corpo, { opcoes: it.opcoes, duracao: it.duracao, som: it.som, instagram: true, foto: it.tipo === 'foto' }, async (p, alvo) => {
+    painel(corpo, { opcoes: it.opcoes, duracao: it.duracao, som: it.som, instagram: true, foto: it.tipo === 'foto', apple: a.apple }, async (p, alvo) => {
       const t = await acompanhar(alvo, () => api('/api/baixar', { id: a.id, item: i, ...p }), { aoAndar: v => v === null ? cena?.modo('achou') : cena?.modo(v >= 1 ? 'pronto' : 'baixando', v) });
       if (t) anotar(a, foto);
     });

@@ -611,14 +611,40 @@ def api_analisar():
     with trava:
         velha = next((a for a in analises.values() if a["link"] == url and time.time() - a["_criada"] < 900), None)
     if velha:
-        return jsonify(publico(velha))
+        return jsonify(para_o_aparelho(velha))
     a = analisar(url)
     a.update(id=uuid.uuid4().hex, _criada=time.time())
     with trava:
         analises[a["id"]] = a
         while len(analises) > 200:
             analises.pop(next(iter(analises)))
-    return jsonify(publico(a))
+    return jsonify(para_o_aparelho(a))
+
+
+def e_apple():
+    """iPhone, iPad e Mac tocam só o som dos vídeos em VP9. O iPad e o iPhone em "site para computador" se dizem Mac."""
+    return bool(re.search(r"iPhone|iPad|iPod|Macintosh", request.headers.get("User-Agent", "")))
+
+
+def para_o_aparelho(a):
+    """Na Apple, mostra só as versões que abrem lá; se não houver nenhuma, o RPR converte na hora de baixar."""
+    d = publico(a)
+    if e_apple():
+        d["apple"] = True
+        for item in d["itens"]:
+            item["opcoes"] = [o for o in item["opcoes"] if o["universal"]] or item["opcoes"]
+    return d
+
+
+def ajustar_para_apple(item, pedido):
+    opcoes = item["opcoes"]
+    if not opcoes or opcoes[min(max(0, pedido["opcao"]), len(opcoes) - 1)]["universal"]:
+        return
+    serve = next((o for o in opcoes if o["universal"]), None)
+    if serve:
+        pedido["opcao"] = serve["id"]
+    elif pedido["acao"] == "original":
+        pedido["acao"] = "compativel"
 
 
 def achar_analise(aid, n):
@@ -645,7 +671,10 @@ def api_baixar():
     except (TypeError, ValueError):
         n = 0
     a = achar_analise(d.get("id"), n)
-    return jsonify(id=nova_tarefa(baixar_do_instagram, a, n, ler_pedido(d))["id"])
+    pedido = ler_pedido(d)
+    if e_apple():
+        ajustar_para_apple(a["itens"][n], pedido)
+    return jsonify(id=nova_tarefa(baixar_do_instagram, a, n, pedido)["id"])
 
 
 @app.post("/api/ferramenta")
