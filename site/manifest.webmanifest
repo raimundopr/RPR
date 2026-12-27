@@ -1,0 +1,6 @@
+{"name":"RPR","short_name":"RPR","description":"Baixar vídeos públicos do Instagram em alta qualidade","lang":"pt-BR",
+"start_url":"/","scope":"/","display":"standalone","background_color":"#FFB700","theme_color":"#FFB700",
+"icons":[{"src":"icones/rpr-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+{"src":"icones/rpr-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+{"src":"icones/rpr-mascara.png","sizes":"512x512","type":"image/png","purpose":"maskable"}],
+"share_target":{"action":"/receber","method":"GET","params":{"title":"titulo","text":"texto","url":"url"}}}

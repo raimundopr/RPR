@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RPR: baixar vídeos do Instagram em alta qualidade</title>
+<meta name="description" content="Cole o link de um Reel ou publicação pública do Instagram e salve o vídeo na maior qualidade, só o som em MP3, um trecho ou pronto para o Status.">
+<meta name="theme-color" content="#FFB700">
+<link rel="icon" href="icones/rpr-64.png" type="image/png">
+<link rel="apple-touch-icon" href="icones/rpr-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fontes/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css">
+<script src="tema.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="s-rpr" viewBox="-.3 -.3 7.9 6.9">
+    <g transform="translate(0 3) scale(1 -1)">
+      <path class="l1" fill-rule="evenodd" d="M0 0V3H1.15A.95.95 0 0 0 1.62 1.225L2.26 0H1.42L.93 1.02H.72V0ZM.72 1.68H1.13A.345.345 0 0 1 1.13 2.37H.72Z"/>
+      <path class="l2" fill-rule="evenodd" d="M2.62 -.55V3H3.77A.95.95 0 0 0 3.77 1.1H3.34V-.55H3.98L2.98 -1.75L1.98 -.55ZM3.34 1.68H3.75A.345.345 0 0 1 3.75 2.37H3.34Z"/>
+      <path class="l1" fill-rule="evenodd" transform="translate(5.02 0)" d="M0 0V3H1.15A.95.95 0 0 0 1.62 1.225L2.26 0H1.42L.93 1.02H.72V0ZM.72 1.68H1.13A.345.345 0 0 1 1.13 2.37H.72Z"/>
+      <path class="l1" d="M0 -1.3V-3.2H7.28V-1.3H6.75V-2.67H.53V-1.3Z"/>
+    </g>
+  </symbol>
+  <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 3v11M7 10l5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-varios" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-arquivo" viewBox="0 0 24 24"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.7 8.5L20 17M8.7 15.5L20 7"/></symbol>
+  <symbol id="i-historico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-ajuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.900-1.2 1.7M12 16.6v.1"/></symbol>
+  <symbol id="i-tema" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></symbol>
+</svg>
+
+<a class="pular" href="#conteudo">Ir para o conteúdo</a>
+<canvas id="cena" aria-hidden="true"></canvas>
+
+<header class="topo">
+  <a class="marca" href="#baixar" aria-label="RPR, início"><svg><use href="#s-rpr"/></svg></a>
+  <nav aria-label="Páginas">
+    <a href="#baixar"><svg><use href="#i-baixar"/></svg><span>Baixar</span></a>
+    <a href="#varios"><svg><use href="#i-varios"/></svg><span>Vários</span></a>
+    <a href="#arquivo"><svg><use href="#i-arquivo"/></svg><span>Editar</span></a>
+    <a href="#historico"><svg><use href="#i-historico"/></svg><span>Histórico</span></a>
+    <a href="#ajuda"><svg><use href="#i-ajuda"/></svg><span>Ajuda</span></a>
+  </nav>
+  <button class="redondo" id="tema" title="Trocar entre claro e escuro" aria-label="Trocar entre claro e escuro"><svg><use href="#i-tema"/></svg></button>
+</header>
+
+<main id="conteudo" tabindex="-1">
+  <section id="p-baixar">
+    <h1>Cole o link.<br>O vídeo cai aqui.</h1>
+    <form class="busca" id="busca">
+      <label class="so-leitor" for="link">Link do Instagram</label>
+      <input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="instagram.com/reel/...">
+      <button type="button" class="tecla clara" id="colar">Colar</button>
+      <button class="tecla" id="buscar">Buscar</button>
+    </form>
+    <p class="nota-campo">Reels, vídeos, carrosséis e fotos públicas, na maior qualidade que o Instagram entrega. Sem login e sem propaganda.</p>
+    <p class="erro" id="erro-busca" role="alert" hidden></p>
+    <div id="resultado" aria-live="polite"></div>
+  </section>
+
+  <section id="p-varios" hidden>
+    <h1>Vários links de uma vez</h1>
+    <form class="placa" id="f-varios">
+      <label for="links">Um link por linha <span id="max-links"></span></label>
+      <textarea id="links" rows="6" spellcheck="false" placeholder="https://www.instagram.com/reel/...&#10;https://www.instagram.com/p/..."></textarea>
+      <label for="v-acao">Salvar como</label>
+      <select id="v-acao">
+        <option value="original">Vídeo na maior qualidade</option>
+        <option value="compativel">Vídeo que abre em qualquer aparelho</option>
+        <option value="leve">Leve para WhatsApp, até 16 MB</option>
+        <option value="mp3">Só o som, em MP3</option>
+      </select>
+      <button class="tecla">Baixar todos</button>
+      <p class="erro" id="erro-varios" role="alert" hidden></p>
+    </form>
+    <div id="lista-varios"></div>
+  </section>
+
+  <section id="p-arquivo" hidden>
+    <h1>Edite um vídeo seu</h1>
+    <div class="placa">
+      <label class="solta" id="solta">
+        <input type="file" id="arq" class="so-leitor" accept="video/*,.mkv,.avi,.mov,.webm,.mp4">
+        <b id="arq-nome">Escolher um vídeo</b>
+        <span id="arq-info">ou arraste para cá</span>
+      </label>
+      <div id="opcoes-arquivo"></div>
+    </div>
+  </section>
+
+  <section id="p-historico" hidden>
+    <h1>Histórico</h1>
+    <div class="placa">
+      <div class="linha"><label class="so-leitor" for="h-filtro">Procurar no histórico</label>
+        <input id="h-filtro" type="search" placeholder="Procurar por perfil ou legenda">
+        <button class="tecla clara" id="h-limpar">Apagar tudo</button></div>
+      <p class="miudo">Fica guardado só neste navegador.</p>
+      <ul id="h-lista"></ul>
+    </div>
+  </section>
+
+  <section id="p-ajuda" hidden>
+    <h1>Como usar</h1>
+    <div class="placa texto">
+      <ol class="passos">
+        <li><b>Copie o link.</b> No Instagram, abra o vídeo, toque em <b>Compartilhar</b> (o aviãozinho) e depois em <b>Copiar link</b>.</li>
+        <li><b>Cole aqui.</b> Na tela Baixar, clique em <b>Colar</b> e depois em <b>Buscar</b>.</li>
+        <li><b>Escolha e baixe.</b> Marque a qualidade e o que quer salvar e clique em <b>Baixar</b>. O arquivo vai para a pasta Downloads.</li>
+      </ol>
+      <div id="celular" hidden>
+        <h2>Abrir no seu celular</h2>
+        <div class="qr"><img alt="Código QR com o endereço do RPR" width="170" height="170"><p>Com o celular no mesmo Wi-Fi, aponte a câmera para o código ou digite <b id="rede"></b> no navegador.</p></div>
+      </div>
+      <button class="tecla clara" id="instalar" hidden>Instalar o RPR neste aparelho</button>
+      <h2>Dúvidas</h2>
+      <details><summary>O vídeo baixou, mas não abre</summary><p>As versões em 1080p do Instagram costumam vir num formato novo, chamado VP9, que alguns aparelhos e o WhatsApp não abrem. Baixe de novo com a opção <b>Abre em tudo</b>.</p></details>
+      <details><summary>Apareceu “O Instagram não liberou”</summary><p>A publicação é privada, foi apagada ou só abre com login. Faça o teste: abra o link numa janela anônima do navegador. Se não abrir lá, o RPR também não consegue.</p></details>
+      <details><summary>Apareceu “está pedindo para esperar”</summary><p>O Instagram limita quantos pedidos cada endereço de internet pode fazer. Espere de 10 a 30 minutos.</p></details>
+      <details><summary>Dá para compartilhar direto do Instagram?</summary><p>Sim, no Android, quando o RPR está publicado na internet e instalado no celular pelo Chrome. Aí ele aparece na lista do botão Compartilhar do Instagram.</p></details>
+      <details><summary>Dá para baixar Stories ou conta privada?</summary><p>Não. Isso exigiria entrar com uma conta, e o RPR não pede nem usa login.</p></details>
+      <details><summary>O que posso baixar?</summary><p>O que é seu, o que o dono autorizou ou o que tem uso livre. O vídeo continua sendo de quem criou: não publique como se fosse seu.</p></details>
+      <details><summary>O RPR é do Instagram?</summary><p>Não. O RPR é independente e não tem ligação com o Instagram nem com a Meta.</p></details>
+    </div>
+  </section>
+
+  <footer>Baixe só o que é seu ou o que o dono autorizou.</footer>
+</main>
+
+<dialog id="tocador"><video controls playsinline></video><button class="tecla clara mini">Fechar</button></dialog>
+<div id="recado" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

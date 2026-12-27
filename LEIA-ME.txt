@@ -1,0 +1,17 @@
+RPR 1.0 - baixador de vídeos públicos do Instagram
+Criado por Raimundo Pedro Ribeiro - WhatsApp (83) 98210-5399 - Sousa, Paraíba, Brasil
+
+INSTALAR NO PC
+1. Dê dois cliques em INSTALAR.bat e espere aparecer PRONTO.
+2. O RPR abre sozinho no navegador. Depois, use o atalho RPR da Área de Trabalho.
+
+USAR NO CELULAR (mesmo Wi-Fi)
+1. Abra o atalho "RPR no celular". Se o Windows perguntar sobre a rede, clique em Permitir.
+2. No site que abriu no PC, vá em Ajuda e aponte a câmera do celular para o código.
+3. Deixe a janela preta aberta enquanto usa. Para desligar, feche a janela.
+
+BOM SABER
+- O atalho RPR desliga sozinho 30 minutos depois que você fecha a página.
+- A cada 2 dias o RPR busca a versão nova do motor de download (yt-dlp), que vale na próxima abertura.
+- Só baixa o que é público. Não pede login nem senha.
+- Baixe só o que é seu ou o que o dono autorizou.

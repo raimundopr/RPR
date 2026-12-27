@@ -1,0 +1,12 @@
+# Publicação grátis na Render (render.com)
+services:
+  - type: web
+    name: rpr
+    runtime: python
+    plan: free
+    buildCommand: pip install -U -r requirements.txt
+    startCommand: python servidor.py
+    healthCheckPath: /api/saude
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
