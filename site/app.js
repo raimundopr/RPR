@@ -147,6 +147,7 @@ function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto },
   } }, instagram ? 'Baixar' : 'Editar e salvar');
   if (foto) { botao.textContent = 'Baixar foto'; alvo.replaceChildren(botao, tarefa); return; }
 
+  const mudo = instagram && !som ? el('p', { className: 'dica' }, 'O Instagram entregou este vídeo sem som. Ele pode ter sido publicado assim, ou a música é protegida e não foi liberada para este site.') : null;
   const partes = radios('Tamanho de cada parte', [['30', '30 segundos'], ['60', '1 minuto'], ['90', '1 minuto e meio']], '60', v => { est.parte = +v; });
   const dica = el('p', { className: 'dica' });
   const qualidade = opcoes.length ? radios('Qualidade', opcoes.map((o, i) => [String(o.id), o.lado ? o.lado + 'p' : 'Única',
@@ -169,7 +170,7 @@ function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto },
     ['partes', 'Para Status', 'dividido em partes'],
     instagram && ['foto', 'Capa', 'a imagem'],
   ].filter(Boolean);
-  alvo.replaceChildren(...[radios('O que salvar', acoes, 'original', v => { est.acao = v; atualiza(); }), qualidade, partes, dica, corte, botao, tarefa].filter(Boolean));
+  alvo.replaceChildren(...[mudo, radios('O que salvar', acoes, 'original', v => { est.acao = v; atualiza(); }), qualidade, partes, dica, corte, botao, tarefa].filter(Boolean));
   if (corte && !instagram) corte.open = true;
   atualiza();
 }
