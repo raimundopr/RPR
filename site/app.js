@@ -1,3 +1,5 @@
+import { iniciarPasta } from './pasta.js';
+import { acordar, salvarNaPasta, fonte } from './guarda.js';
 const $ = (s, p = document) => p.querySelector(s);
 const $$ = (s, p = document) => [...p.querySelectorAll(s)];
 const guarda = {
@@ -57,12 +59,13 @@ const corDaBarra = () => { $('meta[name=theme-color]').content = getComputedStyl
 corDaBarra();
 
 // ------------------------------------------------------------ páginas
-const PAGINAS = ['baixar', 'varios', 'arquivo', 'historico', 'ajuda'];
+const PAGINAS = ['baixar', 'varios', 'arquivo', 'pasta', 'historico', 'ajuda'];
 function navegar() {
   const p = PAGINAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'baixar';
   PAGINAS.forEach(x => { $('#p-' + x).hidden = x !== p; });
-  $$('nav a').forEach(a => a.getAttribute('href') === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $$('.topo a:not(.marca)').forEach(a => a.getAttribute('href') === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (p === 'historico') listarHistorico();
+  if (p === 'pasta') pasta.atualizar();
   scrollTo(0, 0);
   cena?.medir();
 }
@@ -71,7 +74,11 @@ function navegar() {
 const aberto = new Set();      // tarefas em andamento, para avisar antes de fechar a página
 addEventListener('beforeunload', e => { if (aberto.size) e.preventDefault(); });
 
-function salvar(id, nome) { const a = el('a', { href: '/api/arquivo/' + id, download: nome }); document.body.append(a); a.click(); a.remove(); }
+async function salvar(id, nome, calado) {
+  const onde = await salvarNaPasta('/api/arquivo/' + id, nome);
+  if (!onde) { const a = el('a', { href: '/api/arquivo/' + id, download: nome }); document.body.append(a); a.click(); a.remove(); }
+  if (!calado) recado(onde || 'Arquivo salvo em Downloads');
+}
 
 async function acompanhar(alvo, pedir, { aoAndar, salvarSozinho = true, compacto = false } = {}) {
   const marca = {}; aberto.add(marca);
@@ -103,8 +110,9 @@ async function acompanhar(alvo, pedir, { aoAndar, salvarSozinho = true, compacto
           el('div', { className: 'linha' },
             el('button', { type: 'button', className: 'tecla mini', onclick: () => salvar(t.id, t.nome) }, salvarSozinho ? 'Salvar de novo' : 'Salvar'),
             video && el('button', { type: 'button', className: 'tecla clara mini', onclick: () => assistir(t.id) }, t.nome.endsWith('.mp3') ? 'Ouvir' : 'Assistir'),
+            el('a', { className: 'tecla clara mini', href: '#pasta' }, 'Abrir pasta'),
             podeEnviar && el('button', { type: 'button', className: 'tecla clara mini', onclick: e => enviar(t, e.currentTarget) }, 'Compartilhar')));
-        if (salvarSozinho) { salvar(t.id, t.nome); if (!compacto) recado('Arquivo salvo na pasta Downloads'); }
+        if (salvarSozinho) await salvar(t.id, t.nome, compacto);
         return t;
       }
       mostra(t.progresso, t.etapa + (t.etapa === 'Baixando' && t.velocidade ? `, ${peso(t.velocidade)} por segundo` : ''));
@@ -124,10 +132,17 @@ async function enviar(t, botao) {
   botao.disabled = false;
 }
 const tocador = $('#tocador');
-function assistir(id) { $('video', tocador).src = `/api/arquivo/${id}?ver=1`; tocador.showModal(); $('video', tocador).play().catch(() => {}); }
+function tocar(url, tipo = '') {
+  const v = $('video', tocador), i = $('img', tocador), foto = tipo.startsWith('image');
+  v.hidden = foto; i.hidden = !foto;
+  if (foto) i.src = url; else v.src = url;
+  tocador.showModal(); if (!foto) v.play().catch(() => {});
+}
+const assistir = id => tocar(`/api/arquivo/${id}?ver=1`);
+const pasta = iniciarPasta($('#pasta'), fonte(el, tocar), { el, peso, recado });
 $('button', tocador).onclick = () => tocador.close();
 tocador.addEventListener('click', e => { if (e.target === tocador) tocador.close(); });
-tocador.addEventListener('close', () => { const v = $('video', tocador); v.pause(); v.removeAttribute('src'); v.load(); });
+tocador.addEventListener('close', () => { const v = $('video', tocador); v.pause(); for (const x of [v, $('img', tocador)]) { if (x.src.startsWith('blob:')) URL.revokeObjectURL(x.src); x.removeAttribute('src'); } v.load(); });
 
 // ------------------------------------------------------------ painel "o que salvar" (Baixar e Editar usam o mesmo)
 let sorteio = 0;
@@ -137,17 +152,18 @@ function radios(titulo, itens, marcado, aoMudar) {
     el('label', {}, el('input', { type: 'radio', name: nome, value: v, checked: v === marcado, onchange: () => aoMudar(v) }), t, s && el('small', {}, s)))));
 }
 
-function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto, apple }, aoBaixar) {
-  const est = { acao: 'original', opcao: opcoes[0]?.id ?? 0, parte: 60, inicio: 0, fim: 0 };
+function painel(alvo, { opcoes = [], padrao = 0, duracao = 0, som = true, instagram, foto, soSom, site, apple }, aoBaixar) {
+  const est = { acao: soSom ? 'mp3' : 'original', opcao: opcoes.some(o => o.id === padrao) ? padrao : opcoes[0]?.id ?? 0, parte: 60, inicio: 0, fim: 0 };
   const tarefa = el('div', { className: 'tarefa' });
   const botao = el('button', { type: 'button', className: 'tecla larga', onclick: async () => {
     botao.disabled = true;
+    await acordar();
     await aoBaixar({ ...est, fim: est.fim && est.fim < duracao ? est.fim : 0 }, tarefa);
     botao.disabled = false;
   } }, instagram ? 'Baixar' : 'Editar e salvar');
   if (foto) { botao.textContent = 'Baixar foto'; alvo.replaceChildren(botao, tarefa); return; }
 
-  const mudo = instagram && !som ? el('p', { className: 'dica' }, 'O Instagram entregou este vídeo sem som. Ele pode ter sido publicado assim, ou a música é protegida e não foi liberada para este site.') : null;
+  const mudo = instagram && !som ? el('p', { className: 'dica' }, `${site} entregou este vídeo sem som. Ele pode ter sido publicado assim, ou a música é protegida e não foi liberada para este site.`) : null;
   const partes = radios('Tamanho de cada parte', [['30', '30 segundos'], ['60', '1 minuto'], ['90', '1 minuto e meio']], '60', v => { est.parte = +v; });
   const dica = el('p', { className: 'dica' });
   const qualidade = opcoes.length ? radios('Qualidade', opcoes.map((o, i) => [String(o.id), o.lado ? o.lado + 'p' : 'Única',
@@ -160,9 +176,9 @@ function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto, a
     if (corte) corte.hidden = est.acao === 'foto';
     const o = opcoes.find(x => x.id === est.opcao);
     dica.hidden = !(instagram && !apple && est.acao === 'original' && o && !o.universal);
-    dica.textContent = 'Nesta qualidade o Instagram usa o formato VP9, que o WhatsApp e alguns aparelhos não abrem. Se for enviar para alguém, escolha “Abre em tudo”.';
+    dica.textContent = 'Nesta qualidade o vídeo vem num formato que o WhatsApp e alguns aparelhos não abrem. Se for enviar para alguém, escolha “Abre em tudo”.';
   }
-  const acoes = [
+  const acoes = soSom ? [['mp3', 'Só o som', 'MP3'], instagram && ['foto', 'Capa', 'a imagem']].filter(Boolean) : [
     ['original', instagram ? 'Vídeo original' : 'Só cortar', instagram ? 'sem perder nada' : 'escolha o trecho abaixo'],
     !apple && ['compativel', 'Abre em tudo', 'MP4 comum'],
     som && ['mp3', 'Só o som', 'MP3'],
@@ -170,7 +186,7 @@ function painel(alvo, { opcoes = [], duracao = 0, som = true, instagram, foto, a
     ['partes', 'Para Status', 'dividido em partes'],
     instagram && ['foto', 'Capa', 'a imagem'],
   ].filter(Boolean);
-  alvo.replaceChildren(...[mudo, radios('O que salvar', acoes, 'original', v => { est.acao = v; atualiza(); }), qualidade, partes, dica, corte, botao, tarefa].filter(Boolean));
+  alvo.replaceChildren(...[mudo, radios('O que salvar', acoes, est.acao, v => { est.acao = v; atualiza(); }), qualidade, partes, dica, corte, botao, tarefa].filter(Boolean));
   if (corte && !instagram) corte.open = true;
   atualiza();
 }
@@ -202,17 +218,17 @@ $('#colar').onclick = async () => {
     const t = (await navigator.clipboard.readText()).trim();
     if (!t) return recado('Não há nada copiado');
     $('#link').value = t;
-    if (/instagr/i.test(t)) buscar(t);
+    if (/\.[a-z]{2,}\//i.test(t)) buscar(t);
   } catch { $('#link').focus(); recado(matchMedia('(pointer:coarse)').matches ? 'Segure o dedo no campo e escolha Colar' : 'Clique no campo e cole com Ctrl + V'); }
 };
-$('#link').addEventListener('paste', () => setTimeout(() => { if (/instagram\.com\/\S*(p|reels?|tv)\//i.test($('#link').value)) buscar($('#link').value); }));
+$('#link').addEventListener('paste', () => setTimeout(() => { if (/^\s*https?:\/\/[^\s/]+\/\S{3,}/i.test($('#link').value)) buscar($('#link').value); }));
 
 async function buscar(url) {
   const vez = ++buscaAtual, erro = $('#erro-busca'), res = $('#resultado'), b = $('#buscar');
   erro.hidden = true; res.replaceChildren();
   if (!url.trim()) { erro.textContent = 'Cole o link do vídeo primeiro.'; erro.hidden = false; $('#link').focus(); return; }
   b.disabled = true; b.textContent = 'Buscando'; cena?.modo('parado'); cena?.modo('buscando');
-  const demora = setTimeout(() => recado('O Instagram está demorando a responder, aguarde'), 12000);
+  const demora = setTimeout(() => recado('O site está demorando a responder, aguarde'), 12000);
   try {
     const a = await api('/api/analisar', { url });
     if (vez !== buscaAtual) return;
@@ -224,6 +240,7 @@ async function buscar(url) {
   } finally { clearTimeout(demora); if (vez === buscaAtual) { b.disabled = false; b.textContent = 'Buscar'; } }
 }
 
+const perfil = a => a.autor ? (a.arroba === false ? '' : '@') + a.autor : '';
 function mostrarResultado(a) {
   const corpo = el('div'), foto = el('img', { alt: '' });
   const capa = i => `/api/capa/${a.id}/${i}`;
@@ -234,17 +251,17 @@ function mostrarResultado(a) {
     $$('.tira button', caixa).forEach((b, j) => b.setAttribute('aria-pressed', i === j));
     foto.src = capa(i);
     cena?.modo('achou'); cena?.mostrar(capa(i));
-    painel(corpo, { opcoes: it.opcoes, duracao: it.duracao, som: it.som, instagram: true, foto: it.tipo === 'foto', apple: a.apple }, async (p, alvo) => {
+    painel(corpo, { opcoes: it.opcoes, padrao: it.padrao, duracao: it.duracao, som: it.som, instagram: true, foto: it.tipo === 'foto', soSom: it.tipo === 'som', site: a.site, apple: a.apple }, async (p, alvo) => {
       const t = await acompanhar(alvo, () => api('/api/baixar', { id: a.id, item: i, ...p }), { aoAndar: v => v === null ? cena?.modo('achou') : cena?.modo(v >= 1 ? 'pronto' : 'baixando', v) });
       if (t) anotar(a, foto);
     });
   }
   const tira = a.itens.length > 1 && el('div', { className: 'tira', role: 'group', 'aria-label': 'Itens da publicação' }, ...a.itens.map((it, i) =>
-    el('button', { type: 'button', 'aria-label': `${it.tipo === 'foto' ? 'Foto' : 'Vídeo'} ${i + 1}`, onclick: () => escolher(i) },
+    el('button', { type: 'button', 'aria-label': `${it.tipo === 'foto' ? 'Foto' : it.tipo === 'som' ? 'Som' : 'Vídeo'} ${i + 1}`, onclick: () => escolher(i) },
       el('img', { src: capa(i), alt: '', loading: 'lazy' }), el('span', {}, it.tipo === 'foto' ? 'Foto' : tempo(it.duracao)))));
   const caixa = el('div', { className: 'placa' },
     el('div', { className: 'quem' }, foto, el('div', { className: 'corpo' },
-      el('b', {}, a.autor ? '@' + a.autor : 'Publicação do Instagram'), nums && el('div', { className: 'miudo' }, nums), legenda,
+      el('b', {}, perfil(a) || 'Publicação do ' + a.site), nums && el('div', { className: 'miudo' }, nums), legenda,
       a.legenda && el('button', { type: 'button', className: 'linkinho', onclick: e => { const ab = legenda.classList.toggle('aberta'); e.target.textContent = ab ? 'Ver menos' : 'Ver tudo'; } }, 'Ver tudo'),
       a.legenda && el('button', { type: 'button', className: 'linkinho', onclick: () => copiar(a.legenda, 'Legenda copiada') }, 'Copiar legenda'))),
     tira, corpo);
@@ -258,18 +275,18 @@ let config = { max_links: 20, max_envio: 1500, online: false, guarda: 60 };
 $('#f-varios').onsubmit = async e => {
   e.preventDefault();
   const erro = $('#erro-varios'), lista = $('#lista-varios'), botao = $('#f-varios button');
-  const links = [...new Set($('#links').value.split(/\s+/).filter(x => /instagr/i.test(x)))];
+  const links = [...new Set($('#links').value.split(/\s+/).filter(x => /\.[a-z]{2,}\//i.test(x)))];
   erro.hidden = true;
-  const falha = !links.length ? 'Cole pelo menos um link do Instagram.' : links.length > config.max_links ? `São ${links.length} links. O limite é ${config.max_links} por vez.` : '';
+  const falha = !links.length ? 'Cole pelo menos um link.' : links.length > config.max_links ? `São ${links.length} links. O limite é ${config.max_links} por vez.` : '';
   if (falha) { erro.textContent = falha; erro.hidden = false; return; }
-  botao.disabled = true; lista.replaceChildren();
+  botao.disabled = true; lista.replaceChildren(); await acordar();
   const acao = $('#v-acao').value, feitos = [];
   const linhas = links.map(l => { const alvo = el('div', { className: 'tarefa' }, el('p', { className: 'miudo' }, 'Na fila')); const nome = el('p', { className: 'nome-arq' }, l.replace(/^https?:\/\/(www\.)?/, '').split('?')[0]); lista.append(el('div', { className: 'placa item-lista' }, nome, alvo)); return { l, alvo, nome }; });
   for (const [n, x] of linhas.entries()) {
     try {
       x.alvo.replaceChildren(el('p', { className: 'miudo' }, 'Buscando'));
       const a = await api('/api/analisar', { url: x.l });
-      if (a.autor) x.nome.textContent = `@${a.autor}` + (a.itens.length > 1 ? `, ${a.itens.length} itens` : '');
+      if (a.autor) x.nome.textContent = perfil(a) + (a.itens.length > 1 ? `, ${a.itens.length} itens` : '');
       x.alvo.replaceChildren();
       for (const [i, it] of a.itens.entries()) {
         const alvo = el('div'); x.alvo.append(alvo); cena?.mostrar(`/api/capa/${a.id}/${i}`);
@@ -337,7 +354,7 @@ function anotar(a, img) {
   let mini = '';
   try { if (img?.naturalWidth) { const c = el('canvas', { width: 92, height: 120 }), e = Math.max(92 / img.naturalWidth, 120 / img.naturalHeight); c.getContext('2d').drawImage(img, (92 - img.naturalWidth * e) / 2, (120 - img.naturalHeight * e) / 2, img.naturalWidth * e, img.naturalHeight * e); mini = c.toDataURL('image/jpeg', .7); } } catch { /* sem miniatura */ }
   const h = guarda.ler('rpr-historico', []).filter(x => x.link !== a.link);
-  h.unshift({ link: a.link, autor: a.autor, legenda: (a.legenda || '').slice(0, 140), em: Date.now(), mini });
+  h.unshift({ link: a.link, autor: a.autor, arroba: a.arroba, legenda: (a.legenda || '').slice(0, 140), em: Date.now(), mini });
   guarda.por('rpr-historico', h.slice(0, 80));
 }
 function listarHistorico() {
@@ -345,7 +362,7 @@ function listarHistorico() {
   const h = tudo.filter(x => (x.autor + ' ' + x.legenda).toLowerCase().includes(f));
   $('#h-limpar').disabled = !tudo.length;
   $('#h-lista').replaceChildren(...(h.length ? h.map(x => el('li', {}, el('img', { src: x.mini || 'icones/rpr-64.png', alt: '' }),
-    el('div', {}, el('b', {}, x.autor ? '@' + x.autor : 'Publicação'), el('p', {}, x.legenda || x.link), el('p', {}, new Date(x.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))),
+    el('div', {}, el('b', {}, perfil(x) || 'Publicação'), el('p', {}, x.legenda || x.link), el('p', {}, new Date(x.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))),
     el('button', { type: 'button', className: 'tecla clara mini', onclick: () => { location.hash = 'baixar'; $('#link').value = x.link; buscar(x.link); } }, 'Abrir')))
     : [el('li', {}, tudo.length ? 'Nada encontrado com esse texto.' : 'Os vídeos que você baixar aparecem aqui, para baixar de novo com um clique.')]));
 }

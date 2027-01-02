@@ -1,4 +1,4 @@
-yt-dlp[default,curl-cffi]>=2026.12.12
+yt-dlp[default,curl-cffi,deno]>=2026.12.12
 flask>=3.1
 waitress>=3.0
 imageio-ffmpeg>=0.6

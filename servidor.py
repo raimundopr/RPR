@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""RPR 1.0 - baixador de vídeos públicos do Instagram.
+"""RPR 2.0 - baixador de vídeos públicos do Instagram, TikTok, YouTube e outros sites.
 Criado por Raimundo Pedro Ribeiro - Sousa, Paraíba, Brasil.
 
 No PC:       python servidor.py            (abre o navegador sozinho)
@@ -34,7 +34,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 from yt_dlp.networking import Request
 
-VERSAO = "1.0"
+VERSAO = "2.0"
 AQUI = Path(__file__).resolve().parent
 ONLINE = bool(os.environ.get("RENDER") or os.environ.get("RPR_ONLINE"))
 CELULAR = "--celular" in sys.argv and not ONLINE
@@ -224,7 +224,7 @@ def converter(t, origem, pasta, nome, acao, inicio, fim, parte):
     return saida
 
 
-# ---------------------------------------------------------------- Instagram
+# ---------------------------------------------------------------- sites aceitos
 class Calado:
     def debug(self, m): pass
     def info(self, m): pass
@@ -232,23 +232,100 @@ class Calado:
     def error(self, m): print("yt-dlp erro:", m, file=sys.stderr)
 
 
-def ydl(**extra):
+# nome na tela, endereços, extratores do yt-dlp que podem ser usados. Fora desta lista o RPR não abre nada.
+SITES = [
+    ("Instagram", r"instagram\.com|instagr\.am", ["Instagram"]),
+    ("TikTok", r"tiktok\.com", ["TikTok", "vm.tiktok"]),
+    ("YouTube", r"youtube\.com|youtu\.be", ["youtube"]),
+    ("Facebook", r"facebook\.com|fb\.watch|fb\.com", ["facebook", "facebook:reel", "FacebookRedirectURL"]),
+    ("X", r"twitter\.com|x\.com", ["twitter", "twitter:amplify"]),
+    ("Pinterest", r"pinterest\.[a-z.]{2,6}|pin\.it", ["Pinterest"]),
+    ("Reddit", r"reddit\.com|redd\.it", ["Reddit"]),
+    ("Vimeo", r"vimeo\.com", ["vimeo"]),
+    ("Dailymotion", r"dailymotion\.com|dai\.ly", ["dailymotion"]),
+    ("Twitch", r"clips\.twitch\.tv|twitch\.tv", ["twitch:clips"]),
+    ("Snapchat", r"snapchat\.com", ["SnapchatSpotlight"]),
+    ("LinkedIn", r"linkedin\.com", ["LinkedIn"]),
+    ("Bluesky", r"bsky\.app", ["Bluesky"]),
+    ("Tumblr", r"tumblr\.com", ["Tumblr"]),
+    ("Likee", r"likee\.video", ["likee"]),
+    ("SoundCloud", r"soundcloud\.com", ["soundcloud"]),
+]
+COM_ARROBA = {"Instagram", "TikTok", "X"}
+ACEITOS = "Instagram, TikTok, YouTube, Facebook, X, Pinterest, Reddit, Vimeo e outros"
+
+
+def motor_js():
+    """O YouTube exige um programa de JavaScript para liberar os endereços dos vídeos."""
+    achado = shutil.which("deno", path=str(Path(sys.executable).parent)) or shutil.which("deno")
+    return {"deno": {"path": achado}} if achado else {"deno": {}}
+
+
+def ydl(extratores=("Instagram",), **extra):
     return yt_dlp.YoutubeDL({
         "quiet": True, "noprogress": True, "logger": Calado(), "cachedir": False,
         "socket_timeout": 25, "retries": 3, "fragment_retries": 3, "extractor_retries": 1,
-        "allowed_extractors": ["Instagram"], "ignore_no_formats_error": True,
+        "allowed_extractors": [re.escape(x) for x in extratores], "ignore_no_formats_error": True,
+        "noplaylist": True, "playlistend": 10, "js_runtimes": motor_js(),
         "ffmpeg_location": FFMPEG, "color": "no_color", **extra})
 
 
 CODIGO = re.compile(r"/(?:p|tv|reels?)/([A-Za-z0-9_-]{5,60})(?:/|$)")
+LINK = re.compile(r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,10})(?:/[^\s\"'<>]*)", re.I)
+
+
+def achar_site(host):
+    host = (host or "").lower()
+    return next((x for x in SITES if re.fullmatch(rf"(?:[a-z0-9-]+\.)*(?:{x[1]})", host)), None)
+
+
+def seguir(url, nome):
+    """Abre um link encurtado e devolve o endereço final, desde que continue no mesmo site."""
+    with ydl() as y:
+        final = y.urlopen(Request(url)).url
+    u = urllib.parse.urlparse(final)
+    site = achar_site(u.hostname)
+    if not site or site[0] != nome or re.search(r"/(login|share)\b", u.path):
+        raise Aviso("Não consegui abrir este link curto. Abra o vídeo e copie o link dele.")
+    return u
 
 
 def limpar_link(texto):
-    """Aceita o texto colado do jeito que vier e devolve o endereço certo da publicação."""
-    m = re.search(r"(?:https?://)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)/[^\s\"'<>]+", str(texto or ""), re.I)
-    if not m:
-        raise Aviso("Esse não é um link do Instagram. No Instagram, toque em Compartilhar e depois em Copiar link.")
-    u = urllib.parse.urlparse(m[0] if "://" in m[0] else "https://" + m[0])
+    """Aceita o texto colado do jeito que vier e devolve (site, endereço certo da publicação)."""
+    achou = next(((m, x) for m in LINK.finditer(str(texto or "")) if (x := achar_site(m[1]))), None)
+    if not achou:
+        raise Aviso(f"Não reconheci este link. O RPR aceita {ACEITOS}. Abra o vídeo, toque em Compartilhar e em Copiar link.")
+    m, site = achou
+    nome = site[0]
+    u = urllib.parse.urlparse(re.sub(r"^http://", "https://", m[0] if "://" in m[0] else "https://" + m[0]))
+    host = u.hostname.lower()
+    if nome == "Instagram":
+        return site, link_do_instagram(u)
+    if nome == "YouTube":
+        return site, link_do_youtube(u)
+    if host in ("pin.it", "fb.watch", "redd.it", "vm.tiktok.com", "vt.tiktok.com") or u.path.startswith(("/share/", "/t/")) \
+            or (nome == "Reddit" and "/s/" in u.path):
+        u = seguir(urllib.parse.urlunparse(u._replace(fragment="")), nome)
+        host = u.hostname.lower()
+    if nome == "TikTok":                                     # o yt-dlp só reconhece o endereço completo, com www
+        u, host = u._replace(path=u.path.replace("/photo/", "/video/")), "www.tiktok.com"
+    if u.path in ("", "/"):
+        raise Aviso(f"Este link é da página inicial do {nome}. Abra o vídeo e copie o link dele.")
+    consulta = u.query if nome == "Facebook" else ""
+    return site, urllib.parse.urlunparse(("https", host, u.path, "", consulta, ""))
+
+
+def link_do_youtube(u):
+    v = (urllib.parse.parse_qs(u.query).get("v") or [""])[0]
+    if not v:
+        c = re.search(r"^/(?:shorts|live|embed|v)/([\w-]{11})" if "youtu.be" not in u.hostname else r"^/([\w-]{11})", u.path)
+        v = c[1] if c else ""
+    if not re.fullmatch(r"[\w-]{11}", v):
+        raise Aviso("Este link do YouTube é de um canal, de uma lista ou de outra página. Abra o vídeo e copie o link dele.")
+    return f"https://www.youtube.com/watch?v={v}"
+
+
+def link_do_instagram(u):
     if u.path.startswith("/share/"):
         with ydl() as y:
             final = y.urlopen(Request("https://www.instagram.com" + u.path)).url
@@ -264,23 +341,38 @@ def limpar_link(texto):
     return f"https://www.instagram.com/p/{c[1]}/"
 
 
-def traduzir_erro(e):
+def traduzir_erro(e, site="Instagram"):
     s = str(e).lower()
-    if any(x in s for x in ("rate-limit", "429", "too many requests", "redirected to the login")):
-        return ("O Instagram está pedindo para esperar, porque recebeu muitos pedidos deste endereço de internet. "
+    artigo = "A" if site == "Twitch" else "O"
+    if "not a bot" in s or ("sign in to confirm" in s and "age" not in s):
+        return ("O YouTube não está aceitando pedidos deste site agora, porque ele funciona num servidor. "
+                "Baixe este vídeo pelo aplicativo RPR no Android." if ONLINE else
+                "O YouTube pediu uma confirmação para esta internet. Espere algumas horas e tente de novo.")
+    if any(x in s for x in ("rate-limit", "429", "too many requests", "redirected to the login", "ip address is blocked")):
+        return (f"{artigo} {site} está pedindo para esperar, porque recebeu muitos pedidos deste endereço de internet. "
                 "Tente de novo daqui a alguns minutos.")
-    if any(x in s for x in ("who follow this account", "private")):
-        return "Esta publicação é de uma conta privada. O RPR só baixa o que é público."
-    if "restricted" in s:
-        return "O Instagram só mostra este vídeo para quem está logado (conteúdo restrito). O RPR não usa login."
-    if any(x in s for x in ("login", "log in", "empty media", "not granting", "404", "not found", "unavailable")):
-        return ("O Instagram não liberou esta publicação. Ela pode ser privada, ter sido apagada ou só abrir com "
+    if "drm" in s:
+        return "Este vídeo tem proteção contra cópia, e o RPR não baixa vídeo protegido."
+    if any(x in s for x in ("live event", "is live", "premieres in", "will begin")):
+        return "Esta transmissão ao vivo ainda não terminou. Tente quando ela acabar e o vídeo ficar gravado."
+    if any(x in s for x in ("no video could be found", "no video", "there's no video")):
+        return "Não achei vídeo nesta publicação."
+    if any(x in s for x in ("who follow this account", "private", "members-only", "join this channel")):
+        return "Esta publicação é de uma conta privada ou só para assinantes. O RPR só baixa o que é público."
+    if "restricted" in s or "confirm your age" in s or "nsfw" in s:
+        return f"{artigo} {site} só mostra este vídeo para quem está logado (conteúdo restrito). O RPR não usa login."
+    if "in your country" in s or "geo" in s:
+        return "Este vídeo não está liberado no país onde o servidor do RPR funciona." if ONLINE else "Este vídeo não está liberado no seu país."
+    if any(x in s for x in ("login", "log in", "empty media", "not granting", "404", "not found", "unavailable", "removed", "403")):
+        return (f"{artigo} {site} não liberou esta publicação. Ela pode ser privada, ter sido apagada ou só abrir com "
                 "login. Confira se o link abre numa janela anônima do navegador.")
     if any(x in s for x in ("timed out", "timeout", "resolve", "connection", "network", "getaddrinfo", "unreachable")):
-        return "Não consegui falar com o Instagram. Confira a internet e tente de novo."
+        return f"Não consegui falar com {artigo.lower()} {site}. Confira a internet e tente de novo."
     if "larger than max" in s or "max-filesize" in s:
-        return f"Este vídeo passa do limite de {MAX_VIDEO // MB} MB deste site."
-    return ("O Instagram respondeu de um jeito que o RPR não entendeu. " +
+        return f"Este vídeo passa do limite de {MAX_VIDEO // MB} MB deste site. Escolha uma qualidade menor."
+    if "no suitable extractor" in s or "unsupported url" in s:
+        return f"Este link não abre direto num vídeo. Abra o vídeo no {site} e copie o link dele."
+    return (f"{artigo} {site} respondeu de um jeito que o RPR não entendeu. " +
             ("Tente de novo mais tarde." if ONLINE else
              "Feche e abra o RPR para ele se atualizar e tente de novo."))
 
@@ -295,17 +387,20 @@ def tamanho(f, dur):
     return f.get("filesize") or f.get("filesize_approx") or int((f.get("tbr") or 0) * 125 * (dur or 0))
 
 
-def espiar(item):
+def espiar(item, instagram=True):
     """O Instagram não informa a duração nem as medidas do arquivo pronto (imagem e som juntos).
     Lê só o começo desse arquivo para descobrir."""
-    f = next((f for f in item.get("formats") or [] if f.get("url") and not f.get("width")
-              and f.get("vcodec") != "none" and f.get("protocol") in ("https", "http", None)), None)
-    if not f:
+    fs = [f for f in item.get("formats") or [] if f.get("url") and not f.get("width")
+          and f.get("vcodec") != "none" and f.get("protocol") in ("https", "http", None)]
+    if not fs:
         return
+    f = fs[0] if instagram else fs[-1]                    # o yt-dlp põe a melhor versão no fim da lista
     amostra = TRABALHO / f"amostra_{uuid.uuid4().hex}.mp4"
     try:
         with ydl() as y:
-            r = y.urlopen(Request(f["url"], headers={"Referer": "https://www.instagram.com/", "Range": f"bytes=0-{MB // 2}"}))
+            carregar_cookies(y, [f])
+            cab = {"Referer": "https://www.instagram.com/"} if instagram else dict(f.get("http_headers") or {})
+            r = y.urlopen(Request(f["url"], headers={**cab, "Range": f"bytes=0-{MB // 2}"}))
             amostra.write_bytes(r.read(MB // 2 + 1))
             total = re.search(r"/(\d+)$", r.headers.get("Content-Range") or "")
             r.close()
@@ -319,57 +414,95 @@ def espiar(item):
         amostra.unlink(missing_ok=True)
 
 
+def carregar_cookies(y, formatos):
+    """Alguns sites (TikTok) só entregam o arquivo a quem mostra o cookie recebido na busca."""
+    for f in formatos:
+        if f.get("cookies"):
+            try:
+                y._load_cookies(f["cookies"], autoscope=False)
+            except Exception as e:
+                print("cookie:", repr(e), file=sys.stderr)
+
+
 def montar_opcoes(item):
     """Uma opção por resolução; se a melhor versão não for H.264, avisa que alguns aparelhos não abrem."""
-    fs = [f for f in item.get("formats") or [] if f.get("url")]
-    audios = [f for f in fs if f.get("vcodec") == "none" and f.get("acodec") != "none"]
-    audio = max(audios, key=lambda f: f.get("abr") or f.get("tbr") or 0, default=None)
+    fs = [f for f in item.get("formats") or [] if f.get("url") and not f.get("has_drm") and f.get("protocol") != "mhtml"
+          and not (f.get("vcodec") == "none" and f.get("acodec") == "none")]
+    fs = [f for f in fs if "watermark" not in str(f.get("format_note") or "").lower()] or fs
+    audios = [f for f in fs if f.get("vcodec") == "none"]
+    audio = max(audios, key=lambda f: (f.get("language_preference") or -1, "drc" not in str(f.get("format_id")),
+                                       f.get("ext") in ("m4a", "mp4", "mp3"), f.get("abr") or f.get("tbr") or 0), default=None)
     videos = [f for f in fs if f.get("vcodec") != "none"]
     dur = item.get("duration")
     por_lado = {}
-    for f in videos:
-        lado = min(f.get("width") or 0, f.get("height") or 0)
-        # sem codec informado = arquivo pronto do Instagram, que é H.264
+    for ordem, f in enumerate(videos):
+        lado = min(f.get("width") or 0, f.get("height") or 0) or f.get("height") or 0
+        # sem codec informado = arquivo pronto do site, que é H.264
         universal = e_h264(f) or f.get("vcodec") in (None, "")
-        nota = (universal, f.get("tbr") or 0, f.get("acodec") != "none")
+        nota = (universal, f.get("language_preference") or -1, not str(f.get("protocol") or "").startswith("m3u8"),
+                f.get("tbr") or 0, f.get("acodec") != "none", ordem)
         if lado not in por_lado or nota > por_lado[lado][0]:
             por_lado[lado] = (nota, f, universal)
     if len(por_lado) > 1:
         por_lado.pop(0, None)                             # versão sem medida só interessa se for a única
+        por_lado = {k: v for k, v in por_lado.items() if k >= 240} or por_lado
     saida = []
     for lado, (_, f, universal) in sorted(por_lado.items(), reverse=True):
         junta = audio if f.get("acodec") == "none" else None
+        bytes_ = tamanho(f, dur) + tamanho(junta, dur) if tamanho(f, dur) else 0
         saida.append({
-            "id": len(saida), "lado": lado, "largura": f.get("width") or 0, "altura": f.get("height") or 0,
-            "universal": universal, "bytes": tamanho(f, dur) + tamanho(junta, dur) if tamanho(f, dur) else 0,
-            "_formatos": [f] + ([junta] if junta else []),
+            "lado": lado, "largura": f.get("width") or 0, "altura": f.get("height") or 0,
+            "universal": universal, "bytes": bytes_, "_formatos": [f] + ([junta] if junta else []),
         })
+    if ONLINE:                                            # só oferece o que cabe no servidor grátis
+        saida = [o for o in saida if o["bytes"] <= MAX_VIDEO] or saida[-1:]
+    if len(saida) > 6:                                    # o YouTube tem até 144p: as menores só atrapalham a escolha
+        saida = [o for o in saida if o["lado"] >= 360][:6] or saida[:6]
+    for i, o in enumerate(saida):
+        o["id"] = i
     tem_som = bool(audio) or any(f.get("acodec") not in ("none",) for f in videos)
-    return saida, tem_som
+    return saida, tem_som, audio
 
 
-def analisar(url):
-    with ydl() as y:
+PESADOS = ("automatic_captions", "subtitles", "heatmap", "chapters", "requested_subtitles", "storyboards")
+
+
+def analisar(url, site):
+    nome, _, extratores = site
+    insta = nome == "Instagram"
+    with ydl(extratores) as y:
         info = y.sanitize_info(y.extract_info(url, download=False))
     entradas = [e for e in (info.get("entries") or [info]) if e]
+    if any(e.get("is_live") for e in entradas):
+        raise Aviso("Esta transmissão ao vivo ainda não terminou. Tente quando ela acabar e o vídeo ficar gravado.")
     with ThreadPoolExecutor(4) as ajudantes:
-        list(ajudantes.map(espiar, entradas))
+        list(ajudantes.map(lambda e: espiar(e, insta), entradas))
     itens = []
     for e in entradas:
-        opcoes, som = montar_opcoes(e)
-        capas = [c for c in e.get("thumbnails") or [] if c.get("url")]
-        capa = max(capas, key=lambda c: (c.get("width") or 0) * (c.get("height") or 0), default=None)
-        if not capa and e.get("thumbnail"):
-            capa = {"url": e["thumbnail"]}
-        if opcoes or capa:
-            itens.append({"tipo": "video" if opcoes else "foto", "duracao": e.get("duration") or 0, "som": som,
-                          "opcoes": opcoes, "_capa": capa, "_info": e})
+        for k in PESADOS:
+            e.pop(k, None)
+        opcoes, som, audio = montar_opcoes(e)
+        capas = sorted((c for c in e.get("thumbnails") or [] if c.get("url")),
+                       key=lambda c: (c.get("width") or 0) * (c.get("height") or 0), reverse=True)
+        enderecos = [c["url"] for c in capas]
+        if e.get("thumbnail"):                            # no YouTube a maior da lista às vezes não existe
+            enderecos.insert(0 if not insta else len(enderecos), e["thumbnail"])
+        tipo = "video" if opcoes else "som" if audio else "foto"
+        if opcoes or audio or enderecos:
+            padrao = next((o["id"] for o in opcoes if o["universal"]), 0) if not insta else 0
+            itens.append({"tipo": tipo, "duracao": e.get("duration") or 0, "som": som, "opcoes": opcoes, "padrao": padrao,
+                          "_audio": audio, "_capas": enderecos[:6], "_info": e})
     if not itens:
         raise Aviso("Não achei vídeo nem foto nesta publicação.")
-    return {"codigo": CODIGO.search(url)[1], "link": url,
-            "autor": info.get("channel") or info.get("uploader") or entradas[0].get("channel") or "",
-            "nome": info.get("uploader") or "",
-            "legenda": info.get("description") or entradas[0].get("description") or "",
+    e0 = entradas[0]
+    autor = info.get("channel") or info.get("uploader") or e0.get("channel") or e0.get("uploader") or ""
+    if nome in ("TikTok", "X"):
+        autor = info.get("uploader_id") if nome == "X" else info.get("uploader") or autor
+    titulo = info.get("title") or e0.get("title") or ""
+    return {"codigo": CODIGO.search(url)[1] if insta else str(info.get("id") or e0.get("id") or "video"), "link": url,
+            "site": nome, "arroba": nome in COM_ARROBA,
+            "autor": autor or "", "nome": info.get("uploader") or "", "_titulo": "" if insta else titulo,
+            "legenda": (info.get("description") or e0.get("description") or "") if insta or nome == "TikTok" else titulo,
             "curtidas": info.get("like_count"), "comentarios": info.get("comment_count"),
             "quando": info.get("timestamp"), "itens": itens}
 
@@ -384,19 +517,30 @@ def publico(d):
 def nome_simples(*partes):
     s = "_".join(str(p) for p in partes if p)
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
-    return re.sub(r"[^A-Za-z0-9_-]+", "_", s).strip("_-")[:90] or "RPR"
+    return re.sub(r"_[-_]+|[-_]+_", "_", re.sub(r"[^A-Za-z0-9_-]+", "_", s)).strip("_-")[:90] or "RPR"
 
 
 def baixar_bytes(url):
+    cab = {"Referer": "https://www.instagram.com/"} if re.search(r"^https://[^/]*(cdninstagram\.com|fbcdn\.net)/", url) else {}
     with ydl() as y:
-        return y.urlopen(Request(url, headers={"Referer": "https://www.instagram.com/"})).read(25 * MB)
+        return y.urlopen(Request(url, headers=cab)).read(25 * MB)
 
 
 def pegar_capa(item):
-    if not item["_capa"]:
+    if not item["_capas"]:
         raise Aviso("Esta publicação não tem capa.")
     if "_capa_bytes" not in item:
-        item["_capa_bytes"] = baixar_bytes(item["_capa"]["url"])
+        falha = None
+        for url in item["_capas"]:
+            try:
+                b = baixar_bytes(url)
+                tipo_imagem(b)
+                item["_capa_bytes"] = b
+                break
+            except Exception as e:
+                falha = e
+        else:
+            raise falha
     return item["_capa_bytes"]
 
 
@@ -440,19 +584,20 @@ def nova_tarefa(funcao, *args, **dados):
             else:
                 if not isinstance(e, Aviso):
                     print("erro na tarefa:", repr(e), file=sys.stderr)
-                t.update(estado="erro", etapa="Erro", erro=str(e) if isinstance(e, Aviso) else traduzir_erro(e))
+                t.update(estado="erro", etapa="Erro",
+                         erro=str(e) if isinstance(e, Aviso) else traduzir_erro(e, t.get("site") or "Instagram"))
             shutil.rmtree(pasta, ignore_errors=True)
 
     operarios.submit(executar)
     return t
 
 
-def baixar_do_instagram(t, analise, n, pedido):
+def baixar_do_site(t, analise, n, pedido):
     item = analise["itens"][n]
     pasta = t["pasta"]
     acao = pedido["acao"]
     varios = len(analise["itens"]) > 1
-    nome = nome_simples("RPR", analise["autor"], analise["codigo"], n + 1 if varios else "")
+    nome = nome_simples("RPR", analise["_titulo"][:50] or analise["autor"], analise["codigo"], n + 1 if varios else "")
     if acao == "foto" or item["tipo"] == "foto":
         t["etapa"] = "Baixando a imagem"
         b = pegar_capa(item)
@@ -460,10 +605,15 @@ def baixar_do_instagram(t, analise, n, pedido):
         arq.write_bytes(b)
         return arq
 
-    opcao = item["opcoes"][min(max(0, pedido["opcao"]), len(item["opcoes"]) - 1)]
+    if item["tipo"] == "som":                           # publicação que só tem música
+        acao, opcao = "mp3", {"lado": 0, "_formatos": [item["_audio"]]}
+    else:
+        opcao = item["opcoes"][min(max(0, pedido["opcao"]), len(item["opcoes"]) - 1)]
+        if acao in ("leve", "partes") and not opcao["universal"]:      # já vai diminuir: parte de um que não precisa converter
+            opcao = next((o for o in item["opcoes"] if o["universal"] and o["lado"] <= 1080), opcao)
     formatos = copy.deepcopy(opcao["_formatos"])
     if acao == "mp3":                                   # para MP3 basta a faixa de som, se vier separada
-        formatos = formatos[1:] or formatos
+        formatos = [copy.deepcopy(item["_audio"])] if item["_audio"] else formatos[1:] or formatos
     info = {k: v for k, v in item["_info"].items()
             if not k.startswith("requested_") and k not in ("format", "format_id", "url", "ext", "filepath", "comments",
                                                             "playlist", "playlist_index", "thumbnails", "thumbnail")}
@@ -490,9 +640,11 @@ def baixar_do_instagram(t, analise, n, pedido):
         t["velocidade"] = d.get("speed") or 0
 
     formato = "bv+ba" if len(formatos) == 2 else "b/bv/ba"
-    with ydl(format=formato, outtmpl={"default": str(pasta / "bruto.%(ext)s")}, merge_output_format="mp4",
+    extratores = next(x[2] for x in SITES if x[0] == analise["site"])
+    with ydl(extratores, format=formato, outtmpl={"default": str(pasta / "bruto.%(ext)s")}, merge_output_format="mp4",
              progress_hooks=[andamento], max_filesize=MAX_VIDEO, overwrites=True,
              postprocessor_args={"merger": ["-movflags", "+faststart"]}) as y:
+        carregar_cookies(y, formatos)
         y.process_ie_result(info, download=True)
     bruto = next((p for p in pasta.iterdir() if p.stem == "bruto" and p.suffix not in (".part", ".ytdl")), None)
     if not bruto:
@@ -607,12 +759,23 @@ def qr():
 @app.post("/api/analisar")
 def api_analisar():
     limite("analisar", 25, 600)
-    url = limpar_link((request.get_json(silent=True) or {}).get("url"))
+    site = None
+    try:
+        site, url = limpar_link((request.get_json(silent=True) or {}).get("url"))
+        return responder_analise(site, url)
+    except (Aviso, HTTPException):
+        raise
+    except Exception as e:
+        print("erro na busca:", site and site[0], repr(e)[:400], file=sys.stderr)
+        raise Aviso(traduzir_erro(e, site[0] if site else "site")) from e
+
+
+def responder_analise(site, url):
     with trava:
         velha = next((a for a in analises.values() if a["link"] == url and time.time() - a["_criada"] < 900), None)
     if velha:
         return jsonify(para_o_aparelho(velha))
-    a = analisar(url)
+    a = analisar(url, site)
     a.update(id=uuid.uuid4().hex, _criada=time.time())
     with trava:
         analises[a["id"]] = a
@@ -633,6 +796,7 @@ def para_o_aparelho(a):
         d["apple"] = True
         for item in d["itens"]:
             item["opcoes"] = [o for o in item["opcoes"] if o["universal"]] or item["opcoes"]
+            item["padrao"] = item["opcoes"][0]["id"] if item["opcoes"] else 0
     return d
 
 
@@ -674,7 +838,7 @@ def api_baixar():
     pedido = ler_pedido(d)
     if e_apple():
         ajustar_para_apple(a["itens"][n], pedido)
-    return jsonify(id=nova_tarefa(baixar_do_instagram, a, n, pedido)["id"])
+    return jsonify(id=nova_tarefa(baixar_do_site, a, n, pedido, site=a["site"])["id"])
 
 
 @app.post("/api/ferramenta")

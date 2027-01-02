@@ -1,5 +1,5 @@
 // Sempre busca na internet primeiro; a cópia guardada só serve para o site abrir quando a rede falha.
-const CAIXA = 'rpr-1.0';
+const CAIXA = 'rpr-2.0';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(ks => Promise.all(ks.filter(k => k !== CAIXA).map(k => caches.delete(k)))).then(() => self.clients.claim())));
