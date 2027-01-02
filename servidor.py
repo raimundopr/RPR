@@ -344,7 +344,8 @@ def link_do_instagram(u):
 def traduzir_erro(e, site="Instagram"):
     s = str(e).lower()
     artigo = "A" if site == "Twitch" else "O"
-    if "not a bot" in s or ("sign in to confirm" in s and "age" not in s):
+    if "not a bot" in s or ("sign in to confirm" in s and "age" not in s) or (
+            ONLINE and site == "YouTube" and ("no video formats" in s or "requested format" in s)):
         return ("O YouTube não está aceitando pedidos deste site agora, porque ele funciona num servidor. "
                 "Baixe este vídeo pelo aplicativo RPR no Android." if ONLINE else
                 "O YouTube pediu uma confirmação para esta internet. Espere algumas horas e tente de novo.")
@@ -470,7 +471,8 @@ PESADOS = ("automatic_captions", "subtitles", "heatmap", "chapters", "requested_
 def analisar(url, site):
     nome, _, extratores = site
     insta = nome == "Instagram"
-    with ydl(extratores) as y:
+    # foto só existe como publicação no Instagram; nos outros, ficar sem vídeo é erro e precisa aparecer
+    with ydl(extratores, ignore_no_formats_error=insta) as y:
         info = y.sanitize_info(y.extract_info(url, download=False))
     entradas = [e for e in (info.get("entries") or [info]) if e]
     if any(e.get("is_live") for e in entradas):
@@ -712,7 +714,7 @@ def cabecalhos(r):
 @app.errorhandler(Exception)
 def deu_erro(e):
     if isinstance(e, Aviso):
-        return jsonify(erro=str(e)), 400
+        return jsonify(erro=str(e), **({"detalhe": e.detalhe} if hasattr(e, "detalhe") else {})), 400
     if isinstance(e, HTTPException):
         if e.code == 413:
             return jsonify(erro=f"O arquivo passa do limite de {MAX_ENVIO // MB} MB."), 413
@@ -767,7 +769,9 @@ def api_analisar():
         raise
     except Exception as e:
         print("erro na busca:", site and site[0], repr(e)[:400], file=sys.stderr)
-        raise Aviso(traduzir_erro(e, site[0] if site else "site")) from e
+        aviso = Aviso(traduzir_erro(e, site[0] if site else "site"))
+        aviso.detalhe = re.sub(r"\s+", " ", str(e))[:300]
+        raise aviso from e
 
 
 def responder_analise(site, url):
