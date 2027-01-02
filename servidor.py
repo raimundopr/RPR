@@ -252,7 +252,7 @@ SITES = [
     ("SoundCloud", r"soundcloud\.com", ["soundcloud"]),
 ]
 COM_ARROBA = {"Instagram", "TikTok", "X"}
-ACEITOS = "Instagram, TikTok, YouTube, Facebook, X, Pinterest, Reddit, Vimeo e outros"
+ACEITOS = "Instagram, TikTok, YouTube, Facebook, X, Pinterest, Dailymotion e outros"
 
 
 def motor_js():
@@ -359,7 +359,7 @@ def traduzir_erro(e, site="Instagram"):
         return "Não achei vídeo nesta publicação."
     if any(x in s for x in ("who follow this account", "private", "members-only", "join this channel")):
         return "Esta publicação é de uma conta privada ou só para assinantes. O RPR só baixa o que é público."
-    if "restricted" in s or "confirm your age" in s or "nsfw" in s:
+    if any(x in s for x in ("restricted", "confirm your age", "nsfw", "logged-in", "logged in", "authentication")):
         return f"{artigo} {site} só mostra este vídeo para quem está logado (conteúdo restrito). O RPR não usa login."
     if "in your country" in s or "geo" in s:
         return "Este vídeo não está liberado no país onde o servidor do RPR funciona." if ONLINE else "Este vídeo não está liberado no seu país."
